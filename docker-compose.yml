@@ -1,0 +1,40 @@
+services:
+  sensor:
+    build: ./sensor
+    container_name: ntc-sensor
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    environment:
+      SENSOR_IFACE: eth0
+      BATCH_SIZE: "32"
+      MAX_WAIT: "1.0"
+    volumes:
+      - ./sensor/model:/app/model:ro
+      - ./sensor/zeek:/app/zeek:ro
+      - ./sensor/scripts:/app/scripts:ro
+      - ./logs:/logs
+    restart: unless-stopped
+
+  replay:
+    build: ./replay
+    container_name: ntc-replay
+    # Share the sensor's network namespace so Zeek sees replayed packets.
+    network_mode: "service:sensor"
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    environment:
+      # Point to any PCAP inside /pcaps. Override in `docker compose up` with:
+      #   PCAP_FILE=/pcaps/malicious.pcap docker compose up
+      PCAP_FILE: ${PCAP_FILE:-/pcaps/sample.pcap}
+      REPLAY_IFACE: eth0
+      REPLAY_SPEED: "1"       # 1.0 = original timing; 10 = 10x faster
+      REPLAY_LOOP: "0"        # 0 = loop forever, 1 = single pass
+      # Optional label for accuracy measurement, written into /logs/ground_truth.txt
+      GROUND_TRUTH: ${GROUND_TRUTH:-unknown}
+    volumes:
+      - ./pcaps:/pcaps:ro
+      - ./logs:/logs
+    depends_on:
+      - sensor

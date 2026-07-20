@@ -1,0 +1,7 @@
+logs/*
+!logs/.gitkeep
+pcaps/*
+!pcaps/.gitkeep
+__pycache__/
+*.pyc
+.DS_Store
