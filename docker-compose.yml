@@ -29,8 +29,8 @@ services:
       #   PCAP_FILE=/pcaps/malicious.pcap docker compose up
       PCAP_FILE: ${PCAP_FILE:-/pcaps/sample.pcap}
       REPLAY_IFACE: eth0
-      REPLAY_SPEED: "1"       # 1.0 = original timing; 10 = 10x faster
-      REPLAY_LOOP: "0"        # 0 = loop forever, 1 = single pass
+      REPLAY_SPEED: ${REPLAY_SPEED:-1}   # 1.0 = original timing; 10 = 10x faster
+      REPLAY_LOOP: ${REPLAY_LOOP:-0}     # 0 = loop forever, 1 = single pass
       # Optional label for accuracy measurement, written into /logs/ground_truth.txt
       GROUND_TRUTH: ${GROUND_TRUTH:-unknown}
     volumes:

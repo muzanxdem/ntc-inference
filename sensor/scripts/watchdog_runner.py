@@ -163,7 +163,7 @@ def run(args):
 
             pred_label = labels[pred_idx] if pred_idx < len(labels) else str(pred_idx)
 
-            verdict = "ALERT" if pred_label != "benign" else "OK"
+            verdict = "OK" if pred_label.upper() == "BENIGN" else "ALERT"
 
             if gt_label == "unknown":
                 match_str = "gt=unknown"
