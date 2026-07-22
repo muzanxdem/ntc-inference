@@ -79,6 +79,50 @@ def load_ground_truth(path: Path) -> str:
         return "unknown"
 
 
+class AttackerIPStore:
+    """
+    Per-flow ground truth via an attacker-IP allowlist. File format: one IP per
+    line, blank lines and '# ...' comments ignored. Reloads on mtime change.
+    """
+    def __init__(self, path: Path):
+        self.path = path
+        self._mtime: float | None = None
+        self.ips: set[str] = set()
+
+    def refresh(self) -> set[str]:
+        try:
+            m = self.path.stat().st_mtime
+        except FileNotFoundError:
+            if self._mtime is not None:
+                self._mtime = None
+                self.ips = set()
+            return self.ips
+        if m == self._mtime:
+            return self.ips
+        self._mtime = m
+        new_ips: set[str] = set()
+        for line in self.path.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            new_ips.add(line)
+        self.ips = new_ips
+        return self.ips
+
+
+def label_flow(row: dict, attacker_ips: set[str], fallback: str) -> str:
+    """
+    If we have an attacker-IP set, decide per-flow: any endpoint in the set
+    means the flow is malicious, otherwise benign. Fall back to the global
+    label (from ground_truth.txt) when no attacker set is configured.
+    """
+    if not attacker_ips:
+        return fallback
+    if row.get("id.orig_h") in attacker_ips or row.get("id.resp_h") in attacker_ips:
+        return "malicious"
+    return "benign"
+
+
 # ---------- inference loop ----------
 
 def run(args):
@@ -115,6 +159,13 @@ def run(args):
     print(f"[watchdog] alerts -> {alert_path}")
     print(f"[watchdog] tailing {log_path}")
 
+    attacker_store = AttackerIPStore(Path(args.attacker_ips_file))
+    initial_ips = attacker_store.refresh()
+    if initial_ips:
+        print(f"[watchdog] per-flow gt via attacker IPs ({len(initial_ips)}) from {args.attacker_ips_file}")
+    else:
+        print(f"[watchdog] no attacker IPs at {args.attacker_ips_file}; using global ground_truth.txt")
+
     batch, batch_meta = [], []
     last_flush = time.time()
 
@@ -139,7 +190,8 @@ def run(args):
         if not should_flush:
             continue
 
-        gt_label = load_ground_truth(gt_path)
+        fallback_gt = load_ground_truth(gt_path)
+        attacker_ips = attacker_store.refresh()
         X = np.asarray(batch, dtype=np.float32)
         t0 = time.time()
         outputs = sess.run(None, {input_name: X})
@@ -164,6 +216,8 @@ def run(args):
             pred_label = labels[pred_idx] if pred_idx < len(labels) else str(pred_idx)
 
             verdict = "OK" if pred_label.upper() == "BENIGN" else "ALERT"
+
+            gt_label = label_flow(meta, attacker_ips, fallback_gt)
 
             if gt_label == "unknown":
                 match_str = "gt=unknown"
@@ -227,6 +281,7 @@ def main():
     p.add_argument("--max-wait", type=float, default=1.0)
     p.add_argument("--alert-file", default="/logs/alerts.jsonl")
     p.add_argument("--ground-truth-file", default="/logs/ground_truth.txt")
+    p.add_argument("--attacker-ips-file", default="/logs/attacker_ips.txt")
     run(p.parse_args())
 
 
